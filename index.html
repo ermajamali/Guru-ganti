@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Guru Ganti PPKI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+    <style>
+        :root { --royal-green: linear-gradient(135deg, #004d40 0%, #00251a 100%); --text-dark: #333; --bg-light: #f4f7f6; }
+        body { font-family: 'Poppins', sans-serif; margin: 0; background-color: var(--bg-light); color: var(--text-dark); padding-bottom: 50px; }
+        header { background: var(--royal-green); color: white; padding: 1.5rem; text-align: center; }
+        .container { max-width: 1200px; margin: 1rem auto; background: white; padding: 1.5rem; border-radius: 15px; box-shadow: 0 5px 20px rgba(0,0,0,0.1); }
+        .form-section { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 1.5rem; padding: 1rem; background: #f9f9f9; border-radius: 10px; border: 1px solid #eee; }
+        .input-group { display: flex; flex-direction: column; }
+        label { font-size: 0.8rem; font-weight: 600; margin-bottom: 3px; }
+        select, input { padding: 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 0.85rem; font-family: 'Poppins'; }
+        button { cursor: pointer; border: none; border-radius: 6px; padding: 12px; font-weight: 600; transition: 0.3s; }
+        .btn-add { background-color: #004d40; color: white; margin-top: 1.2rem; }
+        .btn-pdf { background-color: #c62828; color: white; width: 100%; margin-top: 1.5rem; font-size: 1.1rem; }
+        .block-warning { background-color: #e65100; color: white; padding: 15px; border-radius: 8px; margin-bottom: 20px; text-align: center; font-weight: bold; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; background: #fff; }
+        th, td { padding: 8px; border: 1px solid #ddd; text-align: center; font-size: 0.75rem; }
+        th { background-color: #004d40; color: white; }
+        .absent-header { background: #e8f5e9; padding: 10px; border-left: 6px solid #2e7d32; margin-top: 20px; font-weight: bold; text-align: left; }
+        .btn-delete { background: #d32f2f; color: white; padding: 4px 8px; font-size: 0.7rem; border-radius: 4px; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h2 style="margin:0">Sistem Guru Ganti PPKI</h2>
+    <p style="margin:0; font-size:0.9rem">SK Taman Tuanku Jaafar</p>
+</header>
+
+<div class="container">
+    <div class="form-section">
+        <div class="input-group"><label>Tarikh</label><input type="date" id="inputDate" onchange="updateDay()"></div>
+        <div class="input-group"><label>Hari</label><input type="text" id="inputDay" readonly placeholder="Auto"></div>
+        <div class="input-group"><label>Guru Tidak Hadir</label><select id="inputTeacher"></select></div>
+        <div class="input-group"><label>Status Ganti</label>
+            <select id="inputStatus">
+                <option value="Perlu Diganti">Perlu Diganti</option>
+                <option value="Tidak Perlu Diganti">Tidak Perlu Diganti</option>
+            </select>
+        </div>
+        <button class="btn-add" onclick="addAbsentTeacher()">Tambah Guru</button>
+    </div>
+
+    <div id="blockIndicator"></div>
+
+    <h3>Senarai Keberadaan Guru</h3>
+    <table id="statusTable">
+        <thead><tr><th>Nama Guru</th><th>Status</th><th>Tindakan</th></tr></thead>
+        <tbody id="absenceTableBody"></tbody>
+    </table>
+
+    <div id="mainScheduleArea"></div>
+
+    <button class="btn-pdf" onclick="generatePDF()">JANA PDF JADUAL GANTI</button>
+</div>
+
+<script>
+    // --- DATABASE ---
+    const teachersList = ["PKPK", "NOOR AZIAWATI", "ERMA MARZUANA", "SUHANA", "HAMLINA", "NOOR AZILLAH", "SURYATY", "MASIRAH", "NOR ERMA HUSNA", "ZATIL RUFAIDAH", "IRWAN MUHAMMAD SHAH", "NURUL UMMI", "KATIJAH"].sort();
+    
+    // SUSUNAN KELAS PENUH
+    const classList = ["1 SHAFIE", "2 SHAFIE", "2 HAMBALI", "3 SHAFIE", "4 SHAFIE", "4 HAMBALI", "5 SHAFIE", "6 SHAFIE"];
+    const timeSlots = ["7.40 - 8.10", "8.10 - 8.40", "8.40 - 9.10", "9.30 - 10.00", "10.00 -10.30", "10.30 - 11.00", "11.00 -11.30", "11.30 - 12.00", "12.00 - 12.30", "12.30 - 1.00"];
+
+    const workloadData = {"PKPK":{ISNIN:2,SELASA:2,RABU:6,KHAMIS:2,JUMAAT:2},"ERMA MARZUANA":{ISNIN:5,SELASA:5,RABU:5,KHAMIS:7,JUMAAT:5},"NOOR AZIAWATI":{ISNIN:6,SELASA:6,RABU:5,KHAMIS:5,JUMAAT:5},"SUHANA":{ISNIN:5,SELASA:6,RABU:4,KHAMIS:7,JUMAAT:5},"HAMLINA":{ISNIN:5,SELASA:7,RABU:5,KHAMIS:6,JUMAAT:4},"NOOR AZILLAH":{ISNIN:6,SELASA:7,RABU:5,KHAMIS:5,JUMAAT:6},"SURYATY":{ISNIN:6,SELASA:7,RABU:4,KHAMIS:6,JUMAAT:4},"ZATIL RUFAIDAH":{ISNIN:5,SELASA:7,RABU:5,KHAMIS:7,JUMAAT:4},"KATIJAH":{ISNIN:6,SELASA:6,RABU:6,KHAMIS:3,JUMAAT:5},"IRWAN MUHAMMAD SHAH":{ISNIN:5,SELASA:6,RABU:5,KHAMIS:7,JUMAAT:5},"NOR ERMA HUSNA":{ISNIN:4,SELASA:7,RABU:6,KHAMIS:4,JUMAAT:5},"MASIRAH":{ISNIN:5,SELASA:8,RABU:5,KHAMIS:5,JUMAAT:5},"NURUL UMMI":{ISNIN:4,SELASA:6,RABU:5,KHAMIS:5,JUMAAT:5}};
+    const scheduleData = {"PKPK":{"ISNIN":{"9.30 - 10.00":"PK","10.00 -10.30":"PK"},"SELASA":{"12.00 - 12.30":"PSSAS","12.30 - 1.00":"PSSAS"},"RABU":{"7.40 - 8.10":"PSSAS","8.10 - 8.40":"PSSAS","10.30 - 11.00":"PK","11.00 -11.30":"PK"},"KHAMIS":{"9.30 - 10.00":"MORAL","11.00 -11.30":"PK"},"JUMAAT":{"10.30 - 11.00":"MORAL","11.00 -11.30":"MORAL"}},"ERMA MARZUANA":{"ISNIN":{"9.30 - 10.00":"BM","10.00 -10.30":"BM","10.30 - 11.00":"PK","11.00 -11.30":"PK","11.30 - 12.00":"PK"},"SELASA":{"8.40 - 9.10":"BM","9.30 - 10.00":"PK","10.00 -10.30":"PK"},"RABU":{"9.30 - 10.00":"BM","10.00 -10.30":"BM","10.30 - 11.00":"PK","11.00 -11.30":"PK"},"KHAMIS":{"9.30 - 10.00":"PK","10.00 -10.30":"PK","10.30 - 11.00":"PK","11.30 - 12.00":"KH","12.00 - 12.30":"KH"},"JUMAAT":{"7.40 - 8.10":"KH","8.10 - 8.40":"KH","8.40 - 9.10":"KH","9.30 - 10.00":"PK","10.00 -10.30":"PK"}},"NOOR AZIAWATI":{"ISNIN":{"9.30 - 10.00":"PSSAS","10.00 -10.30":"PSSAS","11.00 -11.30":"TMK","11.30 - 12.00":"TMK","12.00 - 12.30":"KH","12.30 - 1.00":"KH"},"SELASA":{"8.40 - 9.10":"PJK","9.30 - 10.00":"PSK","10.00 -10.30":"PSK","10.30 - 11.00":"PSK"},"RABU":{"9.30 - 10.00":"PSK","10.00 -10.30":"PSK","10.30 - 11.00":"PSSAS","11.00 -11.30":"PSSAS"},"KHAMIS":{"8.40 - 9.10":"PJK","9.30 - 10.00":"PSK","10.00 -10.30":"PSK","10.30 - 11.00":"PSSAS","11.00 -11.30":"PSSAS"},"JUMAAT":{"7.40 - 8.10":"KH","8.10 - 8.40":"KH","8.40 - 9.10":"KH","10.30 - 11.00":"PSSAS","11.00 -11.30":"PSSAS"}},"SUHANA":{"ISNIN":{"8.10 - 8.40":"PSK","8.40 - 9.10":"PSK","9.30 - 10.00":"PK","10.00 -10.30":"PK","10.30 - 11.00":"PK"},"SELASA":{"7.40 - 8.10":"PSK","8.10 - 8.40":"PSK","8.40 - 9.10":"PK","10.30 - 11.00":"PK","11.00 -11.30":"PK","11.30 - 12.00":"PK"},"RABU":{"7.40 - 8.10":"PK","10.30 - 11.00":"BI","11.00 -11.30":"BI","11.30 - 12.00":"PK"},"KHAMIS":{"7.40 - 8.10":"PK","8.10 - 8.40":"PK","10.30 - 11.00":"BI","11.00 -11.30":"BI","11.30 - 12.00":"BI","12.00 - 12.30":"BI"},"JUMAAT":{"7.40 - 8.10":"PSK","8.10 - 8.40":"PSK","8.40 - 9.10":"PSK","9.30 - 10.00":"BI","10.00 -10.30":"BI"}},"HAMLINA":{"ISNIN":{"8.10 - 8.40":"PAI","8.40 - 9.10":"PAI","9.30 - 10.00":"PAI","10.00 -10.30":"PAI","10.30 - 11.00":"PAI"},"SELASA":{"8.40 - 9.10":"PAI","9.30 - 10.00":"PK","10.00 -10.30":"PK","11.00 -11.30":"PAI","11.30 - 12.00":"PAI"},"RABU":{"7.40 - 8.10":"PAI","9.30 - 10.00":"PAI","10.00 -10.30":"PAI","10.30 - 11.00":"PAI","11.30 - 12.00":"PAI"},"KHAMIS":{"7.40 - 8.10":"PAI","8.10 - 8.40":"PAI","9.30 - 10.00":"PAI","10.00 -10.30":"PK","11.30 - 12.00":"PAI","12.00 - 12.30":"PAI"},"JUMAAT":{"9.30 - 10.00":"PK","10.00 -10.30":"PK","10.30 - 11.00":"PAI","11.00 -11.30":"PAI"}},"NOOR AZILLAH":{"ISNIN":{"8.10 - 8.40":"PAI","8.40 - 9.10":"PAI","11.00 -11.30":"PAI","11.30 - 12.00":"PAI","12.00 - 12.30":"PK","12.30 - 1.00":"PK"},"SELASA":{"8.10 - 8.40":"PAI","8.40 - 9.10":"PAI","9.30 - 10.00":"PAI","11.00 -11.30":"PAI","11.30 - 12.00":"PAI","12.00 - 12.30":"PK","12.30 - 1.00":"PK"},"RABU":{"7.40 - 8.10":"PAI","8.10 - 8.40":"PAI","9.30 - 10.00":"PAI","10.00 -10.30":"PAI","11.30 - 12.00":"PK"},"KHAMIS":{"8.40 - 9.10":"PAI","9.30 - 10.00":"PAI","10.30 - 11.00":"PAI","11.00 -11.30":"PAI","11.30 - 12.00":"PAI"},"JUMAAT":{"8.10 - 8.40":"PAI","8.40 - 9.10":"PAI","9.30 - 10.00":"PAI","10.00 -10.30":"PAI","10.30 - 11.00":"PAI","11.00 -11.30":"PAI"}},"SURYATY":{"ISNIN":{"8.10 - 8.40":"3M","8.40 - 9.10":"3M","10.30 - 11.00":"PSV","11.00 -11.30":"PSV","11.30 - 12.00":"MT","12.00 - 12.30":"MT"},"SELASA":{"9.30 - 10.00":"3M","10.00 -10.30":"3M","10.30 - 11.00":"PK","12.00 - 12.30":"MT","12.30 - 1.00":"MT"},"RABU":{"8.10 - 8.40":"MT","8.40 - 9.10":"MT","10.30 - 11.00":"3M","11.00 -11.30":"3M"},"KHAMIS":{"7.40 - 8.10":"PK","8.10 - 8.40":"PK","10.00 -10.30":"3M","10.30 - 11.00":"3M","11.30 - 12.00":"MT","12.00 - 12.30":"MT"},"JUMAAT":{"9.30 - 10.00":"3M","10.00 -10.30":"3M","10.30 - 11.00":"PK","11.00 -11.30":"PK"}},"ZATIL RUFAIDAH":{"ISNIN":{"8.10 - 8.40":"PSK","8.40 - 9.10":"PSK","10.30 - 11.00":"MZ","11.00 -11.30":"MT","11.30 - 12.00":"MT"},"SELASA":{"8.40 - 9.10":"PSK","11.00 -11.30":"TMK","11.30 - 12.00":"TMK","12.00 - 12.30":"TMK","12.30 - 1.00":"TMK"},"RABU":{"7.40 - 8.10":"PJK","8.40 - 9.10":"PSK","9.30 - 10.00":"MT","10.00 -10.30":"MT","11.30 - 12.00":"PSK"},"KHAMIS":{"7.40 - 8.10":"MZ","8.10 - 8.40":"PJK","8.40 - 9.10":"PJK","9.30 - 10.00":"PSV","10.00 -10.30":"PSV","10.30 - 11.00":"MT","11.00 -11.30":"MT"},"JUMAAT":{"9.30 - 10.00":"MT","10.00 -10.30":"MT","10.30 - 11.00":"PSK","11.00 -11.30":"PSK"}},"KATIJAH":{"ISNIN":{"8.10 - 8.40":"BM","8.40 - 9.10":"BM","9.30 - 10.00":"PK","10.00 -10.30":"PK","10.30 - 11.00":"PK","12.30 - 1.00":"MZ"},"SELASA":{"7.40 - 8.10":"PK","8.10 - 8.40":"PK","8.40 - 9.10":"PK","10.30 - 11.00":"MZ","11.00 -11.30":"BM","11.30 - 12.00":"BM"},"RABU":{"8.10 - 8.40":"MZ","8.40 - 9.10":"BM","9.30 - 10.00":"BM","10.00 -10.30":"BM","10.30 - 11.00":"PK","11.30 - 12.00":"BM"},"KHAMIS":{"7.40 - 8.10":"MZ","11.00 -11.30":"PK","11.30 - 12.00":"PK"},"JUMAAT":{"7.40 - 8.10":"PK","8.10 - 8.40":"PK","8.40 - 9.10":"PK","10.30 - 11.00":"BM","11.00 -11.30":"BM"}},"IRWAN MUHAMMAD SHAH":{"ISNIN":{"10.30 - 11.00":"TMK","11.00 -11.30":"PK","11.30 - 12.00":"PK","12.00 - 12.30":"KH","12.30 - 1.00":"KH"},"SELASA":{"8.40 - 9.10":"PJK","9.30 - 10.00":"PK","10.00 -10.30":"PK","10.30 - 11.00":"PK"},"RABU":{"7.40 - 8.10":"PJK","8.10 - 8.40":"PJK","8.40 - 9.10":"PJK","10.30 - 11.00":"PK","11.00 -11.30":"PK","11.30 - 12.00":"PK"},"KHAMIS":{"7.40 - 8.10":"PJK","8.10 - 8.40":"PJK","8.40 - 9.10":"PJK","9.30 - 10.00":"TMK","10.30 - 11.00":"PK","11.00 -11.30":"PK","11.30 - 12.00":"PK"},"JUMAAT":{"7.40 - 8.10":"KH","8.10 - 8.40":"KH","8.40 - 9.10":"KH","9.30 - 10.00":"PK","10.00 -10.30":"PK"}},"NOR ERMA HUSNA":{"ISNIN":{"9.30 - 10.00":"3M","10.00 -10.30":"3M","10.30 - 11.00":"PSSAS","11.00 -11.30":"PSSAS"},"SELASA":{"7.40 - 8.10":"PJK","8.10 - 8.40":"PJK","9.30 - 10.00":"BI","10.00 -10.30":"BI","10.30 - 11.00":"3M","11.00 -11.30":"3M","11.30 - 12.00":"3M"},"RABU":{"8.10 - 8.40":"BI","8.40 - 9.10":"BI","9.30 - 10.00":"3M","10.00 -10.30":"3M","10.30 - 11.00":"PSSAS","11.00 -11.30":"PSSAS"},"KHAMIS":{"7.40 - 8.10":"PJK","8.10 - 8.40":"PJK","9.30 - 10.00":"BI","10.00 -10.30":"BI"},"JUMAAT":{"7.40 - 8.10":"3M","8.10 - 8.40":"3M","8.40 - 9.10":"3M","9.30 - 10.00":"BI","10.00 -10.30":"BI"}},"MASIRAH":{"ISNIN":{"8.10 - 8.40":"BM","8.40 - 9.10":"BM","9.30 - 10.00":"3M","10.00 -10.30":"3M","11.30 - 12.00":"MZ"},"SELASA":{"8.40 - 9.10":"BM","9.30 - 10.00":"KH","10.00 -10.30":"KH","10.30 - 11.00":"MZ","11.00 -11.30":"3M","11.30 - 12.00":"3M"},"RABU":{"8.10 - 8.40":"PJK","8.40 - 9.10":"PJK","9.30 - 10.00":"3M","10.00 -10.30":"3M","11.30 - 12.00":"BM"},"KHAMIS":{"7.40 - 8.10":"PJK","8.10 - 8.40":"PJK","8.40 - 9.10":"BM","9.30 - 10.00":"3M","10.00 -10.30":"3M"},"JUMAAT":{"7.40 - 8.10":"KH","8.10 - 8.40":"KH","8.40 - 9.10":"KH","10.30 - 11.00":"3M","11.00 -11.30":"3M"}},"NURUL UMMI":{"ISNIN":{"8.10 - 8.40":"3M","8.40 - 9.10":"3M","11.00 -11.30":"PSK","11.30 - 12.00":"PSK"},"SELASA":{"7.40 - 8.10":"PJK","8.10 - 8.40":"PJK","10.00 -10.30":"PSV","10.30 - 11.00":"PSV","11.00 -11.30":"3M","11.30 - 12.00":"3M"},"RABU":{"7.40 - 8.10":"3M","8.10 - 8.40":"PJK","8.40 - 9.10":"PJK","11.00 -11.30":"3M","11.30 - 12.00":"3M"},"KHAMIS":{"8.40 - 9.10":"3M","10.00 -10.30":"PSV","10.30 - 11.00":"PSV","11.00 -11.30":"PSK","11.30 - 12.00":"PSK"},"JUMAAT":{"7.40 - 8.10":"PSK","8.10 - 8.40":"PSK","8.40 - 9.10":"PSK","10.30 - 11.00":"3M","11.00 -11.30":"3M"}}};
+
+    let absentList = [];
+    let reliefSlots = {};
+
+    window.onload = () => {
+        const sel = document.getElementById('inputTeacher');
+        teachersList.forEach(t => sel.add(new Option(t, t)));
+    };
+
+    function updateDay() {
+        const d = new Date(document.getElementById('inputDate').value);
+        const days = ["AHAD", "ISNIN", "SELASA", "RABU", "KHAMIS", "JUMAAT", "SABTU"];
+        document.getElementById('inputDay').value = days[d.getDay()] || "";
+        renderAll();
+    }
+
+    function addAbsentTeacher() {
+        const name = document.getElementById('inputTeacher').value;
+        const status = document.getElementById('inputStatus').value;
+        if(!document.getElementById('inputDay').value) { alert("Sila pilih tarikh."); return; }
+        if(absentList.find(x => x.name === name)) return;
+        absentList.push({ name, status });
+        renderAll();
+    }
+
+    function removeAbsent(idx) { absentList.splice(idx, 1); renderAll(); }
+
+    function renderAll() {
+        const body = document.getElementById('absenceTableBody');
+        body.innerHTML = "";
+        absentList.forEach((t, i) => {
+            body.innerHTML += `<tr><td>${t.name}</td><td>${t.status}</td><td><button class="btn-delete" onclick="removeAbsent(${i})">Padam</button></td></tr>`;
+        });
+
+        const day = document.getElementById('inputDay').value;
+        const absNeedingSub = absentList.filter(x => x.status === "Perlu Diganti");
+        const container = document.getElementById('mainScheduleArea');
+        reliefSlots = {};
+
+        if (absNeedingSub.length >= 3) {
+            document.getElementById('blockIndicator').innerHTML = `<div class="block-warning">⚠️ MOD JADUAL BLOK AKTIF</div>`;
+            renderBlockSchedule(container, day);
+        } else {
+            document.getElementById('blockIndicator').innerHTML = "";
+            renderNormalSchedule(container, absNeedingSub, day);
+        }
+    }
+
+    function renderBlockSchedule(container, day) {
+        let html = `<h3>Jadual Blok Kelas</h3><div style="overflow-x:auto"><table><thead><tr><th>Waktu</th>`;
+        classList.forEach(cls => { html += `<th>${cls}</th>`; });
+        html += `</tr></thead><tbody>`;
+        timeSlots.forEach(slot => {
+            html += `<tr><td style="font-weight:bold">${slot}</td>`;
+            classList.forEach(cls => { html += `<td>${generateTeacherSelect(day, slot, true)}</td>`; });
+            html += `</tr>`;
+        });
+        html += `</tbody></table></div>`;
+        container.innerHTML = html;
+    }
+
+    function renderNormalSchedule(container, absNeedingSub, day) {
+        if(absNeedingSub.length === 0) { container.innerHTML = ""; return; }
+        let html = "";
+        absNeedingSub.forEach(abs => {
+            html += `<div class="absent-header">GURU TIDAK HADIR: ${abs.name}</div>
+            <table><thead><tr><th>Waktu</th><th>Subjek</th><th>Guru Ganti</th></tr></thead><tbody>`;
+            timeSlots.forEach(slot => {
+                const subjek = scheduleData[abs.name]?.[day]?.[slot];
+                if (subjek) html += `<tr><td>${slot}</td><td>${subjek}</td><td>${generateTeacherSelect(day, slot, false)}</td></tr>`;
+            });
+            html += `</tbody></table>`;
+        });
+        container.innerHTML = html;
+    }
+
+    function generateTeacherSelect(day, slot, isBlock) {
+        const absNames = absentList.map(a => a.name);
+        let options = `<option value="">- Pilih -</option>`;
+        options += `<option value="TIDAK PERLU GANTI">TIDAK PERLU GANTI</option>`;
+        teachersList.forEach(t => {
+            if (!isBlock && scheduleData[t]?.[day]?.[slot]) return; 
+            const base = workloadData[t][day] || 0;
+            const rel = reliefSlots[t] || 0;
+            if (rel >= 4) return;
+            let pLabel = absNames.includes(t) ? "[Tak Hadir]" : "[Hadir]";
+            options += `<option value="${t}">${t} ${pLabel} (${base}+${rel})</option>`;
+        });
+        return `<select class="ganti-select" onchange="updateLiveCounts()">${options}</select>`;
+    }
+
+    function updateLiveCounts() {
+        reliefSlots = {};
+        const selects = document.querySelectorAll('.ganti-select');
+        selects.forEach(s => { if (s.value && s.value !== "TIDAK PERLU GANTI") reliefSlots[s.value] = (reliefSlots[s.value] || 0) + 1; });
+        const day = document.getElementById('inputDay').value;
+        const absNames = absentList.map(a => a.name);
+        selects.forEach(s => {
+            Array.from(s.options).forEach(opt => {
+                if(opt.value && opt.value !== "TIDAK PERLU GANTI") {
+                    const base = workloadData[opt.value][day];
+                    const rel = reliefSlots[opt.value] || 0;
+                    let pLabel = absentList.map(a=>a.name).includes(opt.value) ? "[Tak Hadir]" : "[Hadir]";
+                    opt.text = `${opt.value} ${pLabel} (${base}+${rel})`;
+                }
+            });
+            if (s.value === "TIDAK PERLU GANTI") s.style.backgroundColor = "#e1f5fe";
+            else if (s.value) s.style.backgroundColor = (reliefSlots[s.value] > 4) ? "#ffcdd2" : "#e8f5e9";
+            else s.style.backgroundColor = "";
+        });
+    }
+
+    async function generatePDF() {
+        const { jsPDF } = window.jspdf;
+        const day = document.getElementById('inputDay').value;
+        const date = document.getElementById('inputDate').value;
+        if(!day) { alert("Sila pilih tarikh."); return; }
+
+        const isBlock = absentList.filter(x => x.status === "Perlu Diganti").length >= 3;
+        const doc = new jsPDF(isBlock ? 'l' : 'p', 'mm', 'a4');
+
+        doc.setFontSize(14);
+        doc.text("LAPORAN JADUAL GURU GANTI PPKI", 15, 15);
+        doc.setFontSize(10);
+        doc.text(`Tarikh: ${date} (${day})`, 15, 20);
+
+        let y = 25;
+        const tables = document.querySelectorAll("#mainScheduleArea table");
+        const headers = document.querySelectorAll(".absent-header");
+
+        tables.forEach((table, i) => {
+            if(headers[i]) doc.text(headers[i].innerText, 15, y);
+            doc.autoTable({ 
+                html: table,
+                startY: y + 2,
+                theme: 'grid',
+                styles: { fontSize: 8 },
+                didParseCell: (data) => {
+                    const select = data.cell.raw.querySelector('select');
+                    if (select) data.cell.text = select.value || "-";
+                }
+            });
+            y = doc.lastAutoTable.finalY + 15;
+        });
+
+        doc.save(`Jadual_Ganti_${date}.pdf`);
+    }
+</script>
+</body>
+</html>
